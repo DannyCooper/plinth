@@ -568,7 +568,7 @@ a.pln-nav__item { text-decoration: none; box-sizing: border-box; }
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--pln-text-3);
-  padding: 14px 22px 6px;
+  padding: 10px 22px;
   border-bottom: 1px solid var(--pln-card-border);
 }
 
@@ -776,7 +776,7 @@ a.pln-nav__item { text-decoration: none; box-sizing: border-box; }
   .pln-setting { padding: 14px 16px; flex-wrap: wrap; }
   .pln-card__body { padding: 16px; }
   .pln-card__header { padding: 16px; }
-  .pln-section__label { padding: 14px 16px 6px; }
+  .pln-section__label { padding: 10px 16px; }
   .pln-rec { padding: 14px 16px; }
   .pln-diag__item { padding: 12px 16px; }
   .pln-actions { flex-direction: column; }
