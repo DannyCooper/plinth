@@ -8,7 +8,7 @@
  * @package Plinth
  */
 
-namespace Plinth\V1_0_0;
+namespace Plinth\V1_1_0;
 
 if ( ! class_exists( __NAMESPACE__ . '\\Shell', false ) ) :
 
@@ -35,6 +35,13 @@ class Shell {
 	private $settings;
 
 	/**
+	 * Hook suffix of the admin page, set once it's added to the menu.
+	 *
+	 * @var string
+	 */
+	private $hook = '';
+
+	/**
 	 * Built-in SVG icon paths keyed by name.
 	 *
 	 * @var array
@@ -49,6 +56,7 @@ class Shell {
 		'book'          => '<path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/>',
 		'chevron-right' => '<path d="M9 18l6-6-6-6"/>',
 		'arrow-right'   => '<path d="M5 12h14"/><path d="M12 5l7 7-7 7"/>',
+		'external'      => '<path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/>',
 		'globe'         => '<path d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.66 0 3-4.03 3-9s-1.34-9-3-9m0 18c-1.66 0-3-4.03-3-9s1.34-9 3-9"/>',
 		'trash'         => '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/>',
 		'close'         => '<path d="M18 6L6 18"/><path d="M6 6l12 12"/>',
@@ -125,7 +133,7 @@ class Shell {
 			'admin_menu',
 			function () use ( $parent ) {
 				if ( $parent ) {
-					add_submenu_page(
+					$this->hook = add_submenu_page(
 						$parent,
 						$this->config['title'],
 						$this->config['title'],
@@ -134,7 +142,7 @@ class Shell {
 						array( $this, 'render' )
 					);
 				} else {
-					add_menu_page(
+					$this->hook = add_menu_page(
 						$this->config['title'],
 						$this->config['title'],
 						$this->config['capability'],
@@ -159,14 +167,20 @@ class Shell {
 	 * @return void
 	 */
 	public function enqueue( $hook ) {
-		$slug   = $this->config['slug'];
-		$suffix = $slug;
+		$slug = $this->config['slug'];
 
-		if ( false === strpos( $hook, $slug ) ) {
+		// Match the page's own hook. A substring match would also load Plinth
+		// on other pages whose slug contains this one, e.g. "{slug}-license".
+		if ( ! $this->hook || $hook !== $this->hook ) {
 			return;
 		}
 
 		$lib_url = $this->get_lib_url();
+
+		// Image settings pick from the media library.
+		if ( $this->settings->has_type( 'image' ) ) {
+			wp_enqueue_media();
+		}
 
 		wp_enqueue_style(
 			$slug . '-plinth',
@@ -191,8 +205,11 @@ class Shell {
 				'nonce'   => wp_create_nonce( $slug . '_plinth_nonce' ),
 				'slug'    => $slug,
 				'i18n'    => array(
-					'saved' => __( 'Saved', 'plinth' ),
-					'error' => __( 'Something went wrong', 'plinth' ),
+					'saved'       => __( 'Saved', 'plinth' ),
+					'error'       => __( 'Something went wrong', 'plinth' ),
+					'chooseImage' => __( 'Choose image', 'plinth' ),
+					'replace'     => __( 'Replace', 'plinth' ),
+					'useImage'    => __( 'Use this image', 'plinth' ),
 				),
 			)
 		);
@@ -228,8 +245,16 @@ class Shell {
 		$default_tab = $this->config['default_tab'];
 		$nav_groups  = $this->config['nav_groups'];
 
-		if ( ! $default_tab && ! empty( $tabs ) ) {
-			$default_tab = array_key_first( $tabs );
+		// Link tabs open a URL and have no panel, so they can't be the default.
+		$link_tabs = array_filter(
+			$tabs,
+			function ( $tab ) {
+				return ! empty( $tab['url'] );
+			}
+		);
+
+		if ( ( ! $default_tab || isset( $link_tabs[ $default_tab ] ) ) && count( $tabs ) > count( $link_tabs ) ) {
+			$default_tab = array_key_first( array_diff_key( $tabs, $link_tabs ) );
 		}
 
 		?>
@@ -268,7 +293,7 @@ class Shell {
 
 		<div class="pln-main">
 				<?php
-				foreach ( $tabs as $slug => $tab ) {
+				foreach ( array_diff_key( $tabs, $link_tabs ) as $slug => $tab ) {
 					$is_active = $default_tab === $slug;
 					$type      = isset( $tab['type'] ) ? $tab['type'] : 'custom';
 
@@ -342,6 +367,7 @@ class Shell {
 					isset( $tab['label'] ) ? $tab['label'] : $slug,
 					isset( $tab['icon'] ) ? $tab['icon'] : null,
 					isset( $tab['count'] ) ? $tab['count'] : null,
+					isset( $tab['url'] ) ? $tab['url'] : null,
 				),
 				$default_tab
 			);
@@ -349,14 +375,34 @@ class Shell {
 	}
 
 	/**
-	 * Render a single navigation button.
+	 * Render a single navigation button, or a link for a tab with a URL.
 	 *
-	 * @param array  $item        Item array: [ slug, label, icon, count ].
+	 * @param array  $item        Item array: [ slug, label, icon, count, url ].
 	 * @param string $default_tab Slug of the default active tab.
 	 * @return void
 	 */
 	private function render_nav_item( array $item, $default_tab ) {
-		list( $slug, $label, $icon, $count ) = array_pad( $item, 4, null );
+		list( $slug, $label, $icon, $count, $url ) = array_pad( $item, 5, null );
+
+		if ( ! $url && isset( $this->config['tabs'][ $slug ]['url'] ) ) {
+			$url = $this->config['tabs'][ $slug ]['url'];
+		}
+
+		if ( $url ) {
+			?>
+	<a class="pln-nav__item pln-nav__item--link" href="<?php echo esc_url( $url ); ?>" target="_blank" rel="noopener">
+			<?php
+			if ( $icon ) {
+				$this->icon( $icon, 15 );
+			}
+			?>
+		<span class="pln-nav__label"><?php echo esc_html( $label ); ?></span>
+			<?php $this->icon( 'external', 12, 2, 'pln-nav__external' ); ?>
+		<span class="screen-reader-text"><?php esc_html_e( '(opens in a new tab)', 'plinth' ); ?></span>
+	</a>
+			<?php
+			return;
+		}
 		?>
 	<button class="pln-nav__item<?php echo $default_tab === $slug ? ' active' : ''; ?>" role="tab" data-tab="<?php echo esc_attr( $slug ); ?>">
 		<?php

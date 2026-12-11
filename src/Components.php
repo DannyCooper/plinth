@@ -12,7 +12,7 @@
  * @package Plinth
  */
 
-namespace Plinth\V1_0_0;
+namespace Plinth\V1_1_0;
 
 if ( ! class_exists( __NAMESPACE__ . '\\Components', false ) ) :
 
