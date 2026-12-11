@@ -1,7 +1,8 @@
 /**
  * Plinth — Admin Shell JS.
  *
- * Handles tab switching, toggle/select auto-save, and toast notifications.
+ * Handles tab switching, auto-save for every setting control, and toast
+ * notifications.
  * Uses window.plinthAdmin for AJAX URL, nonce, slug, and i18n strings.
  *
  * The AJAX action name is {slug}_save_setting. The nonce name is
@@ -57,7 +58,7 @@
 	}
 
 	function initTabs() {
-		var buttons = document.querySelectorAll( '.pln-nav__item' );
+		var buttons = document.querySelectorAll( '.pln-nav__item[data-tab]' );
 		var panels = document.querySelectorAll( '.pln-tab-panel' );
 
 		function activateTab( name ) {
@@ -165,10 +166,146 @@
 		} );
 	}
 
+	function saveSetting( setting, value ) {
+		return ajaxPost( config.slug + '_save_setting', { setting: setting, value: value } )
+			.then( function ( response ) {
+				showToast( response.success ? config.i18n.saved : config.i18n.error );
+				return response;
+			} )
+			.catch( function () {
+				showToast( config.i18n.error );
+				return { success: false };
+			} );
+	}
+
+	function initTextInputs() {
+		document.querySelectorAll( '.pln-setting__input[data-setting]' ).forEach( function ( input ) {
+			var saved = input.value;
+
+			// Enter saves without waiting for the field to lose focus.
+			input.addEventListener( 'keydown', function ( event ) {
+				if ( 'Enter' === event.key ) {
+					event.preventDefault();
+					input.blur();
+				}
+			} );
+
+			input.addEventListener( 'change', function () {
+				if ( input.readOnly || input.value === saved ) {
+					return;
+				}
+
+				saveSetting( input.getAttribute( 'data-setting' ), input.value ).then( function ( response ) {
+					if ( response.success ) {
+						saved = input.value;
+					} else {
+						input.value = saved;
+					}
+				} );
+			} );
+		} );
+	}
+
+	function initColors() {
+		document.querySelectorAll( '.pln-color' ).forEach( function ( wrap ) {
+			var input = wrap.querySelector( '.pln-color__input' );
+			var label = wrap.querySelector( '.pln-color__value' );
+			var reset = wrap.querySelector( '.pln-color__reset' );
+			var setting = input.getAttribute( 'data-setting' );
+			var saved = input.value;
+
+			function show( value ) {
+				input.value = value;
+				label.textContent = value;
+			}
+
+			// The picker fires input while dragging and change once it closes.
+			input.addEventListener( 'input', function () {
+				label.textContent = input.value;
+			} );
+
+			input.addEventListener( 'change', function () {
+				saveSetting( setting, input.value ).then( function ( response ) {
+					if ( response.success ) {
+						saved = input.value;
+						reset.hidden = false;
+					} else {
+						show( saved );
+					}
+				} );
+			} );
+
+			reset.addEventListener( 'click', function () {
+				saveSetting( setting, '' ).then( function ( response ) {
+					if ( response.success ) {
+						// The server sends the default back, which may have changed since the page loaded.
+						saved = ( response.data && response.data.value ) || wrap.getAttribute( 'data-default' ) || '#000000';
+						show( saved );
+						reset.hidden = true;
+					}
+				} );
+			} );
+		} );
+	}
+
+	function initImages() {
+		document.querySelectorAll( '.pln-image' ).forEach( function ( wrap ) {
+			var setting = wrap.getAttribute( 'data-setting' );
+			var preview = wrap.querySelector( '.pln-image__preview' );
+			var img = preview.querySelector( 'img' );
+			var choose = wrap.querySelector( '.pln-image__choose' );
+			var remove = wrap.querySelector( '.pln-image__remove' );
+			var frame = null;
+
+			function show( url ) {
+				img.src = url || '';
+				preview.hidden = ! url;
+				remove.hidden = ! url;
+				choose.textContent = url ? config.i18n.replace : config.i18n.chooseImage;
+			}
+
+			function save( value ) {
+				saveSetting( setting, value ).then( function ( response ) {
+					if ( response.success ) {
+						show( response.data && response.data.url );
+					}
+				} );
+			}
+
+			choose.addEventListener( 'click', function () {
+				if ( choose.disabled || ! window.wp || ! window.wp.media ) {
+					return;
+				}
+
+				if ( ! frame ) {
+					frame = window.wp.media( {
+						title: wrap.getAttribute( 'data-title' ) || config.i18n.chooseImage,
+						button: { text: config.i18n.useImage },
+						library: { type: 'image' },
+						multiple: false,
+					} );
+
+					frame.on( 'select', function () {
+						save( frame.state().get( 'selection' ).first().get( 'id' ) );
+					} );
+				}
+
+				frame.open();
+			} );
+
+			remove.addEventListener( 'click', function () {
+				save( '' );
+			} );
+		} );
+	}
+
 	document.addEventListener( 'DOMContentLoaded', function () {
 		initTabs();
 		initToggles();
 		initSelects();
+		initTextInputs();
+		initColors();
+		initImages();
 	} );
 
 	window.Plinth = {

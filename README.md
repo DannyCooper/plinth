@@ -9,8 +9,8 @@ A small framework for WordPress admin pages. Plinth gives a plugin or theme a fu
 
 You copy Plinth into your plugin or theme. Many products can bundle it at once without conflicting, because the version is part of the namespace:
 
-- Products on the **same** version (e.g. both `Plinth\V1_0_0`) share one set of classes. The second copy sees the classes already exist and skips declaring them. Both pages then load Plinth's CSS and JS from the first copy's folder, which is identical.
-- Products on **different** versions (`Plinth\V1_0_0` and `Plinth\V1_2_0`) each load their own copy, side by side. Each product always runs the version it was tested with.
+- Products on the **same** version (e.g. both `Plinth\V1_1_0`) share one set of classes. The second copy sees the classes already exist and skips declaring them. Both pages then load Plinth's CSS and JS from the first copy's folder, which is identical.
+- Products on **different** versions (`Plinth\V1_1_0` and `Plinth\V1_2_0`) each load their own copy, side by side. Each product always runs the version it was tested with.
 
 There's no bootstrap, no load-order rule and no build step. You never edit Plinth's files.
 
@@ -26,7 +26,7 @@ There's no bootstrap, no load-order rule and no build step. You never edit Plint
 3. At the top of each PHP file that uses Plinth, alias the version you bundled:
 
    ```php
-   use Plinth\V1_0_0 as Plinth;
+   use Plinth\V1_1_0 as Plinth;
    ```
 
    From then on, refer to the classes as `Plinth\Shell`, `Plinth\Settings` and `Plinth\Components`.
@@ -36,7 +36,7 @@ There's no bootstrap, no load-order rule and no build step. You never edit Plint
 ```php
 require_once __DIR__ . '/lib/plinth/plinth.php';
 
-use Plinth\V1_0_0 as Plinth;
+use Plinth\V1_1_0 as Plinth;
 
 // Create Settings at load time, not when the page renders, so its AJAX
 // save handler is registered on every admin request.
@@ -152,12 +152,19 @@ Each tab is either a **callback** tab that you render, or a **settings** tab tha
 			),
 		),
 	),
+
+	// A link in the sidebar, e.g. to your docs. Opens in a new tab and has no panel.
+	'docs'      => array(
+		'label' => 'Documentation',
+		'icon'  => 'book',
+		'url'   => 'https://example.com/docs',
+	),
 ),
 ```
 
 ### Grouped navigation
 
-By default the sidebar lists every tab in order. To group them under headings, pass `nav_groups`. Each item is `array( tab_slug, label, icon, count )`:
+By default the sidebar lists every tab in order. To group them under headings, pass `nav_groups`. Each item is `array( tab_slug, label, icon, count )`. A link tab's `url` is taken from its entry in `tabs`:
 
 ```php
 'nav_groups' => array(
@@ -180,7 +187,7 @@ A group without a `group` label is separated from the one before it by a divider
 
 ## Settings
 
-`Plinth\Settings` stores values, renders the controls on settings tabs, and saves changes over AJAX as soon as they're toggled.
+`Plinth\Settings` stores values, renders the controls on settings tabs, and saves changes over AJAX as soon as they're made.
 
 ```php
 $settings = new Plinth\Settings( 'acme', 'manage_options' );
@@ -196,7 +203,7 @@ Create it at load time and pass it to the Shell through the `settings` key. If y
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `type` | `'boolean'` | `'boolean'` (toggle), `'select'` (dropdown) or `'text'`. |
+| `type` | `'boolean'` | `'boolean'` (toggle), `'select'` (dropdown), `'text'`, `'color'` or `'image'`. See [Setting types](#setting-types). |
 | `storage` | `'option'` | `'option'` stores with `update_option()`. `'theme_mod'` stores with `set_theme_mod()`. |
 | `default` | `null` | Value returned when nothing is saved. |
 | `label` | `''` | Setting name. |
@@ -204,7 +211,19 @@ Create it at load time and pass it to the Shell through the `settings` key. If y
 | `choices` | `array()` | For selects: `value => label`. Saved values must be one of these keys. |
 | `disabled` | `false` | `true`, or a callable returning `true`, to show the control but block saving. |
 
-The setting key is used as the option or theme mod name, so prefix it with your product's slug.
+The setting key is used as the option or theme mod name, so prefix it with your product's slug. You can also use a core option's name, such as `blogname`, to edit it from your page.
+
+### Setting types
+
+| Type | Control | Stored value |
+| --- | --- | --- |
+| `boolean` | Toggle switch. Saves on click. | `true` or `false` |
+| `select` | Dropdown. Saves on change. | One of the `choices` keys |
+| `text` | Text field. Saves when the field loses focus or on Enter. | Text, through `sanitize_text_field()` |
+| `color` | Color picker with a Reset button. Saves when the picker closes. | A hex color, e.g. `#1c82b8` |
+| `image` | Media library picker with a preview and a Remove button. | An attachment ID |
+
+Reset on a color and Remove on an image delete the stored value, so `get()` returns the default again. Plinth loads the media library on your page when any setting is an `image`.
 
 ### Changing setting markup
 
@@ -310,9 +329,9 @@ add_action( 'wp_ajax_acme_do_something', function () {
 
 **Any** code change needs a new version. If two different builds share one namespace, whichever copy loads first wins, and the other product silently runs code it wasn't built with.
 
-1. Change the namespace line in `src/Components.php`, `src/Settings.php` and `src/Shell.php`, e.g. `namespace Plinth\V1_0_0;` → `namespace Plinth\V1_1_0;`. Keep all three the same.
+1. Change the namespace line in `src/Components.php`, `src/Settings.php` and `src/Shell.php`, e.g. `namespace Plinth\V1_1_0;` → `namespace Plinth\V1_2_0;`. Keep all three the same.
 2. Update the version examples in this README.
-3. Tag the release, e.g. `git tag v1.1.0`.
+3. Tag the release, e.g. `git tag v1.2.0`.
 
 Use underscores in the namespace (`V1_10_0`, not `V1100`), because a namespace part can't start with a number and underscores keep versions like 1.10.0 and 11.0.0 distinct.
 

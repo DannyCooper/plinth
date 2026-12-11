@@ -8,22 +8,22 @@
  * @package Plinth
  */
 
-namespace Plinth\V1_0_0;
+namespace Plinth\V1_1_0;
 
 if ( ! class_exists( __NAMESPACE__ . '\\Settings', false ) ) :
 
 /**
  * Declarative settings with auto-rendered UI and AJAX save.
  *
- * Register settings as key => definition pairs. Plinth renders the toggle or
- * select control, saves values through AJAX, and reads from the correct
- * WordPress storage layer (option or theme_mod).
+ * Register settings as key => definition pairs. Plinth renders the control
+ * (toggle, select, text, color or image), saves values through AJAX, and
+ * reads from the correct WordPress storage layer (option or theme_mod).
  *
  * Two filters let the consumer change the rendered HTML without Plinth
  * knowledge of consumer-specific concepts (e.g. PRO badges, upsell modals):
  *
  *   plinth_{slug}_setting_label   — filters the full label HTML for a setting row.
- *   plinth_{slug}_setting_control — filters the full control HTML (toggle or select).
+ *   plinth_{slug}_setting_control — filters the full control HTML.
  *
  * The consumer can create this instance early and pass it to Shell later.
  * This lets the AJAX handler register on every admin request, not only when
@@ -141,6 +141,56 @@ class Settings {
 	}
 
 	/**
+	 * Delete a stored setting value, so reads fall back to its default.
+	 *
+	 * @param string $key Setting name.
+	 * @return bool True on success, false if the key is not registered.
+	 */
+	public function delete( $key ) {
+		if ( ! isset( $this->definitions[ $key ] ) ) {
+			return false;
+		}
+
+		if ( 'theme_mod' === $this->definitions[ $key ]['storage'] ) {
+			remove_theme_mod( $key );
+		} else {
+			delete_option( $key );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Whether a value is stored for a setting, rather than its default.
+	 *
+	 * @param string $key Setting name.
+	 * @return bool
+	 */
+	private function is_stored( $key ) {
+		if ( 'theme_mod' === $this->definitions[ $key ]['storage'] ) {
+			return null !== get_theme_mod( $key, null );
+		}
+
+		return false !== get_option( $key, false );
+	}
+
+	/**
+	 * Whether any registered setting uses the given control type.
+	 *
+	 * @param string $type Setting type, e.g. 'image'.
+	 * @return bool
+	 */
+	public function has_type( $type ) {
+		foreach ( $this->definitions as $def ) {
+			if ( $type === $def['type'] ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Register the AJAX save handler. Call this on every admin load, not only
 	 * on the plugin page. WordPress must know about the action before an AJAX
 	 * request arrives, otherwise the request returns HTTP 400.
@@ -180,6 +230,12 @@ class Settings {
 			wp_send_json_error( 'setting_disabled' );
 		}
 
+		// An empty color or image clears the setting, so its default applies.
+		if ( '' === $value && in_array( $def['type'], array( 'color', 'image' ), true ) ) {
+			$this->delete( $key );
+			wp_send_json_success( $this->response_data( $key ) );
+		}
+
 		$value = $this->sanitize( $value, $def );
 
 		if ( null === $value ) {
@@ -188,7 +244,24 @@ class Settings {
 
 		$this->set( $key, $value );
 
-		wp_send_json_success();
+		wp_send_json_success( $this->response_data( $key ) );
+	}
+
+	/**
+	 * Data sent back after a save, for controls that need to redraw.
+	 *
+	 * @param string $key Setting name.
+	 * @return array
+	 */
+	private function response_data( $key ) {
+		$value = $this->get( $key );
+		$data  = array( 'value' => $value );
+
+		if ( 'image' === $this->definitions[ $key ]['type'] ) {
+			$data['url'] = $value ? (string) wp_get_attachment_image_url( (int) $value, 'medium' ) : '';
+		}
+
+		return $data;
 	}
 
 	/**
@@ -211,6 +284,14 @@ class Settings {
 
 			case 'text':
 				return sanitize_text_field( $value );
+
+			case 'color':
+				$color = sanitize_hex_color( $value );
+				return $color ? $color : null;
+
+			case 'image':
+				$id = absint( $value );
+				return $id && wp_attachment_is_image( $id ) ? $id : null;
 
 			default:
 				return sanitize_text_field( $value );
@@ -285,6 +366,12 @@ class Settings {
 				$this->render_toggle( $key, $value, $is_disabled );
 			} elseif ( 'select' === $def['type'] ) {
 				$this->render_select( $key, $value, $def['choices'], $is_disabled );
+			} elseif ( 'text' === $def['type'] ) {
+				$this->render_text( $key, $value, $is_disabled );
+			} elseif ( 'color' === $def['type'] ) {
+				$this->render_color( $key, $value, $is_disabled );
+			} elseif ( 'image' === $def['type'] ) {
+				$this->render_image( $key, $value, $is_disabled );
 			}
 			?>
 		</div>
@@ -354,6 +441,82 @@ class Settings {
 
 		$html = ob_get_clean();
 		echo apply_filters( 'plinth_' . $this->slug . '_setting_control', $html, $key, $this->definitions[ $key ] );
+	}
+
+	/**
+	 * Render a text input control. Saves when the field loses focus.
+	 *
+	 * @param string $key         Setting name.
+	 * @param mixed  $value       Current stored value.
+	 * @param bool   $is_disabled Whether the control is disabled.
+	 * @return void
+	 */
+	private function render_text( $key, $value, $is_disabled ) {
+		$html = sprintf(
+			'<input type="text" class="pln-setting__input" data-setting="%s" value="%s" aria-label="%s"%s>',
+			esc_attr( $key ),
+			esc_attr( (string) $value ),
+			esc_attr( $this->definitions[ $key ]['label'] ),
+			$is_disabled ? ' readonly aria-disabled="true"' : ''
+		);
+
+		echo apply_filters( 'plinth_' . $this->slug . '_setting_control', $html, $key, $this->definitions[ $key ] );
+	}
+
+	/**
+	 * Render a color picker control with a button to reset it to the default.
+	 *
+	 * @param string $key         Setting name.
+	 * @param mixed  $value       Current stored value.
+	 * @param bool   $is_disabled Whether the control is disabled.
+	 * @return void
+	 */
+	private function render_color( $key, $value, $is_disabled ) {
+		$def     = $this->definitions[ $key ];
+		$color   = sanitize_hex_color( (string) $value );
+		$default = sanitize_hex_color( (string) $def['default'] );
+
+		// A native color input can't be empty, so show black when nothing is set.
+		$html = sprintf(
+			'<span class="pln-color" data-default="%5$s"><input type="color" class="pln-color__input" data-setting="%1$s" value="%2$s" aria-label="%3$s"%4$s><code class="pln-color__value">%2$s</code><button type="button" class="pln-link-button pln-color__reset"%6$s>%7$s</button></span>',
+			esc_attr( $key ),
+			esc_attr( $color ? $color : ( $default ? $default : '#000000' ) ),
+			esc_attr( $def['label'] ),
+			$is_disabled ? ' disabled aria-disabled="true"' : '',
+			esc_attr( (string) $default ),
+			( $is_disabled || ! $this->is_stored( $key ) ) ? ' hidden' : '',
+			esc_html__( 'Reset', 'plinth' )
+		);
+
+		echo apply_filters( 'plinth_' . $this->slug . '_setting_control', $html, $key, $def );
+	}
+
+	/**
+	 * Render an image control that picks from the media library and stores the
+	 * attachment ID.
+	 *
+	 * @param string $key         Setting name.
+	 * @param mixed  $value       Current stored attachment ID.
+	 * @param bool   $is_disabled Whether the control is disabled.
+	 * @return void
+	 */
+	private function render_image( $key, $value, $is_disabled ) {
+		$def = $this->definitions[ $key ];
+		$url = $value ? (string) wp_get_attachment_image_url( (int) $value, 'medium' ) : '';
+
+		$html = sprintf(
+			'<span class="pln-image" data-setting="%1$s" data-title="%2$s"><span class="pln-image__preview"%3$s><img src="%4$s" alt=""></span><button type="button" class="pln-btn--secondary pln-image__choose"%5$s>%6$s</button><button type="button" class="pln-link-button pln-image__remove"%7$s>%8$s</button></span>',
+			esc_attr( $key ),
+			esc_attr( $def['label'] ),
+			$url ? '' : ' hidden',
+			esc_url( $url ),
+			$is_disabled ? ' disabled aria-disabled="true"' : '',
+			$url ? esc_html__( 'Replace', 'plinth' ) : esc_html__( 'Choose image', 'plinth' ),
+			( $url && ! $is_disabled ) ? '' : ' hidden',
+			esc_html__( 'Remove', 'plinth' )
+		);
+
+		echo apply_filters( 'plinth_' . $this->slug . '_setting_control', $html, $key, $def );
 	}
 }
 

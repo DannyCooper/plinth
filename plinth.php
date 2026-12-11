@@ -10,7 +10,7 @@
  *   1. Copy Plinth into a folder in your plugin or theme, unchanged (e.g.
  *      lib/plinth/), and require_once its plinth.php.
  *   2. Alias the version at the top of each file that uses Plinth:
- *      `use Plinth\V1_0_0 as Plinth;`, then write `new Plinth\Shell( ... )`.
+ *      `use Plinth\V1_1_0 as Plinth;`, then write `new Plinth\Shell( ... )`.
  *      To update Plinth, copy the new release over it and change that alias.
  *   3. Create a Shell with your config (slug, title, tabs, etc.).
  *   4. Call register_menu() to add the page to the WordPress admin menu.
