@@ -183,6 +183,8 @@ By default the sidebar lists every tab in order. To group them under headings, p
 ),
 ```
 
+Each section heading on a settings tab has the id `pln-section-{section key}`, so you can link or scroll to it.
+
 A group without a `group` label is separated from the one before it by a divider line.
 
 ## Settings
@@ -203,13 +205,14 @@ Create it at load time and pass it to the Shell through the `settings` key. If y
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `type` | `'boolean'` | `'boolean'` (toggle), `'select'` (dropdown), `'text'`, `'color'` or `'image'`. See [Setting types](#setting-types). |
+| `type` | `'boolean'` | `'boolean'` (toggle), `'select'` (dropdown), `'text'`, `'url'`, `'color'` or `'image'`. See [Setting types](#setting-types). |
 | `storage` | `'option'` | `'option'` stores with `update_option()`. `'theme_mod'` stores with `set_theme_mod()`. |
 | `default` | `null` | Value returned when nothing is saved. |
 | `label` | `''` | Setting name. |
 | `desc` | `''` | Help text under the label. |
 | `choices` | `array()` | For selects: `value => label`. Saved values must be one of these keys. |
 | `disabled` | `false` | `true`, or a callable returning `true`, to show the control but block saving. |
+| `placeholder` | `''` | For text and URL fields: hint text shown while the field is empty. |
 
 The setting key is used as the option or theme mod name, so prefix it with your product's slug. You can also use a core option's name, such as `blogname`, to edit it from your page.
 
@@ -220,10 +223,11 @@ The setting key is used as the option or theme mod name, so prefix it with your 
 | `boolean` | Toggle switch. Saves on click. | `true` or `false` |
 | `select` | Dropdown. Saves on change. | One of the `choices` keys |
 | `text` | Text field. Saves when the field loses focus or on Enter. | Text, through `sanitize_text_field()` |
+| `url` | URL field. Saves like `text`. `https://` is added when no scheme is given. | A URL, through `esc_url_raw()` |
 | `color` | Color picker with a Reset button. Saves when the picker closes. | A hex color, e.g. `#1c82b8` |
 | `image` | Media library picker with a preview and a Remove button. | An attachment ID |
 
-Reset on a color and Remove on an image delete the stored value, so `get()` returns the default again. Plinth loads the media library on your page when any setting is an `image`.
+Reset on a color, Remove on an image and emptying a URL field delete the stored value, so `get()` returns the default again. Plinth loads the media library on your page when any setting is an `image`.
 
 ### Changing setting markup
 

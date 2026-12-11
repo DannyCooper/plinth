@@ -78,8 +78,9 @@ class Settings {
 			'default'  => null,
 			'label'    => '',
 			'desc'     => '',
-			'choices'  => array(),
-			'disabled' => false,
+			'choices'     => array(),
+			'disabled'    => false,
+			'placeholder' => '',
 		);
 
 		foreach ( $definitions as $key => $definition ) {
@@ -230,8 +231,8 @@ class Settings {
 			wp_send_json_error( 'setting_disabled' );
 		}
 
-		// An empty color or image clears the setting, so its default applies.
-		if ( '' === $value && in_array( $def['type'], array( 'color', 'image' ), true ) ) {
+		// An empty color, image or URL clears the setting, so its default applies.
+		if ( '' === trim( $value ) && in_array( $def['type'], array( 'color', 'image', 'url' ), true ) ) {
 			$this->delete( $key );
 			wp_send_json_success( $this->response_data( $key ) );
 		}
@@ -285,6 +286,14 @@ class Settings {
 			case 'text':
 				return sanitize_text_field( $value );
 
+			case 'url':
+				$value = trim( $value );
+				if ( ! preg_match( '#^[a-z][a-z0-9+.-]*:#i', $value ) ) {
+					$value = 'https://' . ltrim( $value, '/' );
+				}
+				$url = esc_url_raw( $value, array( 'http', 'https', 'mailto' ) );
+				return $url ? $url : null;
+
 			case 'color':
 				$color = sanitize_hex_color( $value );
 				return $color ? $color : null;
@@ -320,7 +329,11 @@ class Settings {
 			$settings = isset( $section['settings'] ) ? $section['settings'] : array();
 
 			if ( $label ) {
-				echo '<div class="pln-section__label">' . esc_html( $label ) . '</div>';
+				printf(
+					'<div class="pln-section__label" id="%s">%s</div>',
+					esc_attr( 'pln-section-' . $section_id ),
+					esc_html( $label )
+				);
 			}
 
 			foreach ( $settings as $key ) {
@@ -366,7 +379,7 @@ class Settings {
 				$this->render_toggle( $key, $value, $is_disabled );
 			} elseif ( 'select' === $def['type'] ) {
 				$this->render_select( $key, $value, $def['choices'], $is_disabled );
-			} elseif ( 'text' === $def['type'] ) {
+			} elseif ( 'text' === $def['type'] || 'url' === $def['type'] ) {
 				$this->render_text( $key, $value, $is_disabled );
 			} elseif ( 'color' === $def['type'] ) {
 				$this->render_color( $key, $value, $is_disabled );
@@ -452,11 +465,14 @@ class Settings {
 	 * @return void
 	 */
 	private function render_text( $key, $value, $is_disabled ) {
+		$def  = $this->definitions[ $key ];
 		$html = sprintf(
-			'<input type="text" class="pln-setting__input" data-setting="%s" value="%s" aria-label="%s"%s>',
+			'<input type="%s" class="pln-setting__input" data-setting="%s" value="%s" aria-label="%s"%s%s>',
+			'url' === $def['type'] ? 'url' : 'text',
 			esc_attr( $key ),
 			esc_attr( (string) $value ),
-			esc_attr( $this->definitions[ $key ]['label'] ),
+			esc_attr( $def['label'] ),
+			'' !== $def['placeholder'] ? ' placeholder="' . esc_attr( $def['placeholder'] ) . '"' : '',
 			$is_disabled ? ' readonly aria-disabled="true"' : ''
 		);
 

@@ -197,6 +197,10 @@
 
 				saveSetting( input.getAttribute( 'data-setting' ), input.value ).then( function ( response ) {
 					if ( response.success ) {
+						// Show the value as saved, e.g. a URL with https:// added.
+						if ( response.data && 'string' === typeof response.data.value ) {
+							input.value = response.data.value;
+						}
 						saved = input.value;
 					} else {
 						input.value = saved;
